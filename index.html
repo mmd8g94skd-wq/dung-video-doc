@@ -1,133 +1,97 @@
 <!DOCTYPE html>
 <html lang="vi"><head><meta charset="utf-8">
-<title>Xưởng dựng video dọc</title>
-<meta name="claude:search" content="Công cụ tự động dựng video dọc 9:16 chạy trên iPhone. Chọn clip và ảnh, trang tự chọn cảnh, cắt theo nhịp nhạc hoặc bỏ khoảng lặng, thêm phụ đề, rồi xuất MP4 ngay trên máy. Giao diện có khung xem trước nền đỏ rượu, dải cảnh và các nút chỉnh. Auto video editor, reels, TikTok, shorts, CapCut.">
+<title>Đạo diễn video dọc</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800&display=swap">
+<meta name="apple-mobile-web-app-title" content="Đạo diễn">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;800;900&display=swap">
 <style>
-:root{color-scheme:light;--stage:#4a0f24;--hot:#e5371b;--bg:#fff;--ink:#1d0d14;--soft:#f7eeee;--line:#e2d0d2;--mute:#6f5660;--hotx:#c42a10}
-@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#1b0a11;--ink:#fbeef0;--soft:#2c131d;--line:#4b2836;--mute:#c9abb4;--hotx:#ff7a60}}
-:root[data-theme=dark]{color-scheme:dark;--bg:#1b0a11;--ink:#fbeef0;--soft:#2c131d;--line:#4b2836;--mute:#c9abb4;--hotx:#ff7a60}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip;padding-bottom:88px;-webkit-tap-highlight-color:transparent}
+:root{color-scheme:light;--stage:#4a0f24;--hot:#e5371b;--bg:#fff;--ink:#1d0d14;--soft:#f7eeee;--line:#e2d0d2;--mute:#6f5660;--cut:#b3240c;--yel:#ffe03a}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1b0a11;--ink:#fbeef0;--soft:#2c131d;--line:#4b2836;--mute:#c9abb4;--cut:#ff8a72}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip;padding-bottom:96px;-webkit-tap-highlight-color:transparent}
 button,input,select,textarea{font:inherit;color:inherit}
-button{min-height:44px;border:0;border-radius:10px;background:var(--soft);padding:0 16px;font-weight:600;cursor:pointer;touch-action:manipulation}
-button:disabled{opacity:.4;cursor:default}
-:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
-.hot{background:var(--hot);color:#fff}
-.stage{background:var(--stage);color:#fff;padding:14px 16px 16px}
-.stage button{background:#6d1d38;color:#fff}
-.in{max-width:1000px;margin:auto}
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
-h1{font-size:19px;line-height:1.2;margin:0;font-weight:800}
-.view{position:relative;height:min(54vh,620px);height:min(54svh,620px);aspect-ratio:9/16;margin:auto}
-canvas#c{width:100%;height:100%;display:block;border-radius:14px;background:#22060f}
+button{min-height:44px;border:0;border-radius:10px;background:var(--soft);padding:0 14px;font-weight:600;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4}:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.hot{background:var(--hot)!important;color:#fff!important}
+.stage{background:var(--stage);color:#fff;padding:12px 16px}.stage button{background:#6d1d38;color:#fff}
+.in{max-width:720px;margin:auto}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+h1{font-size:19px;line-height:1.2;margin:0;font-weight:800}.top a{color:#fff;font-size:14px;padding:12px 0}
+.view{position:relative;height:min(50vh,600px);height:min(50svh,600px);aspect-ratio:9/16;margin:auto}
+#c{width:100%;height:100%;display:block;border-radius:14px;background:#22060f}
 .tag{position:absolute;left:8px;top:8px;background:#22060fcc;border-radius:6px;padding:2px 8px;font-size:13px}
-.bar{display:flex;gap:10px;align-items:center;margin-top:12px}
-.bar input{flex:1}.bar button{width:48px;padding:0;display:grid;place-items:center;flex:none}
-.bar svg{width:20px;fill:currentColor}
+.bar{display:flex;gap:10px;align-items:center;margin-top:10px}.bar input{flex:1}.bar button{width:48px;padding:0;display:grid;place-items:center;flex:none}.bar svg{width:20px;fill:currentColor}
 #time{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
 input[type=range]{accent-color:var(--hot);width:100%;height:32px;margin:0}
-.strip{display:flex;gap:4px;overflow-x:auto;padding:12px 2px 4px;scrollbar-width:thin}
-.strip button{flex:none;height:72px;padding:0;border-radius:8px;overflow:hidden;position:relative;background:#22060f center/cover}
-.strip span{position:absolute;left:4px;bottom:3px;font-size:13px;line-height:1.2;background:#22060fcc;border-radius:4px;padding:1px 4px}
-.strip .on{outline:3px solid #fff;outline-offset:-3px}
-#edit{background:#5d1830;border-radius:12px;padding:12px;margin-top:10px}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-#edit label{display:block;font-size:14px;margin-top:8px}
-main{padding:0 16px}
-section{padding:24px 0;border-bottom:1px solid var(--line)}
-section:last-child{border:0}
-h2{font-size:20px;line-height:1.2;margin:0 0 12px;font-weight:800}
+nav{display:grid;grid-template-columns:repeat(4,1fr);position:sticky;top:0;z-index:4;background:var(--bg);border-bottom:1px solid var(--line)}
+nav button{border-radius:0;background:none;padding:0 4px;min-height:50px;font-size:14px;white-space:nowrap;color:var(--mute);border-bottom:3px solid transparent}
+nav button[aria-current=step]{color:var(--ink);border-color:var(--hot)}
+main{padding:20px 16px}h2{font-size:20px;line-height:1.2;margin:0 0 8px;font-weight:800}h3{font-size:16px;margin:24px 0 8px}
 p{margin:0 0 12px;max-width:64ch}.note{font-size:14px;color:var(--mute);margin:8px 0 0}
-fieldset{border:0;padding:0;margin:14px 0 0}legend,.lab{font-size:14px;font-weight:600;padding:0;margin:0 0 6px;display:block}
-.seg{display:flex;flex-wrap:wrap;gap:6px}
-.seg label{position:relative;flex:1 1 auto}
-.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0;cursor:pointer}
+fieldset{border:0;padding:0;margin:16px 0 0}legend,.lab{font-size:14px;font-weight:600;padding:0;margin:0 0 6px;display:block}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg label{position:relative;flex:1 1 auto}.seg input{position:absolute;opacity:0;inset:0;width:100%;height:100%;margin:0}
 .seg span{display:grid;place-items:center;min-height:44px;padding:4px 12px;border-radius:10px;background:var(--soft);font-weight:500;font-size:15px;text-align:center}
-.seg input:checked+span{background:var(--ink);color:var(--bg);font-weight:600}
-.seg input:focus-visible+span{outline:3px solid var(--hot);outline-offset:2px}
-.big span{min-height:64px;align-content:center}.big small{font-weight:400;font-size:13px;display:block}
-textarea,input[type=text]{width:100%;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:16px}
-textarea{min-height:120px;resize:vertical;display:block}
+.seg input:checked+span{background:var(--ink);color:var(--bg);font-weight:600}.seg input:focus-visible+span{outline:3px solid var(--hot);outline-offset:2px}
+textarea,input[type=text],input[type=number],select{width:100%;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}
+textarea{min-height:110px;resize:vertical;display:block}
 .pick{position:relative;display:inline-grid;place-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--soft);font-weight:600;overflow:hidden;max-width:100%}
-.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:60px}
-.pick:focus-within{outline:3px solid var(--hot);outline-offset:2px}
-.pick.hot{background:var(--hot)}
-ul{list-style:none;margin:12px 0 0;padding:0}
-li{display:grid;grid-template-columns:48px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0}
-li canvas{width:48px;height:48px;border-radius:8px;object-fit:cover}
-li b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}li small{color:var(--mute);font-size:13px}
-li button{padding:0 12px;font-size:14px}
+.pick input{position:absolute;inset:0;opacity:0;font-size:60px}.pick:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sen{border-top:1px solid var(--line);padding:10px 0}.sen .row{justify-content:space-between;flex-wrap:nowrap}.sen .row button{padding:0 12px;font-size:14px;min-height:40px}
+.sen small{color:var(--mute);font-size:13px}.sen.off small{color:var(--cut);font-weight:600}
+.ws{line-height:2;margin:4px 0 0;font-size:17px}.ws span{padding:5px 3px;border-radius:5px;cursor:pointer}.ws .x{color:var(--cut);text-decoration:line-through;opacity:.75}.ws .now{background:var(--yel);color:#1d0d14}
+.ev{display:grid;grid-template-columns:62px minmax(0,1fr) 44px;gap:8px;align-items:start;border-top:1px solid var(--line);padding:10px 0}
+.ev input[type=number]{padding:10px 6px;text-align:center}.ev .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}.ev .x{padding:0;font-size:20px;font-weight:500}
 .tick{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:6px}.tick input{width:22px;height:22px;accent-color:var(--hot);flex:none}
-.foot{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
-.foot .in{display:grid;grid-template-columns:1fr 1fr;gap:10px}.foot button{min-height:50px}
-#msg{position:fixed;left:16px;right:16px;bottom:92px;margin:auto;width:fit-content;max-width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 14px;font-size:15px;z-index:20}
-dialog{border:0;border-radius:16px;background:var(--bg);color:var(--ink);padding:20px;width:min(420px,calc(100% - 32px));max-height:92vh;overflow:auto}
-dialog::backdrop{background:#1b0a11cc}
-dialog video{height:min(46vh,480px);display:block;margin:0 auto 14px;border-radius:12px;background:#000;max-width:100%}
-progress{width:100%;height:12px;accent-color:var(--hot);margin:8px 0 14px}
-dialog .row button{flex:1}
-@media(min-width:820px){.cols{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}.cols section:nth-last-child(2){border:0}}
+.foot{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}.foot button{width:100%;min-height:50px}
+#msg{position:fixed;left:16px;right:16px;bottom:88px;margin:auto;width:fit-content;max-width:min(560px,calc(100% - 32px));background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 14px;font-size:15px;z-index:20}
+progress{width:100%;height:12px;accent-color:var(--hot);margin:8px 0}
+.chk{list-style:none;padding:0;margin:12px 0}.chk li{padding:8px 0 8px 28px;position:relative;border-top:1px solid var(--line)}.chk li::before{content:"✓";position:absolute;left:4px;font-weight:800;color:#1c8a4a}.chk li.bad::before{content:"!";color:var(--cut)}
+#sheet{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}#sheet canvas{flex:none;height:150px;border-radius:8px}
+video{height:min(56vh,520px);display:block;margin:0 auto 14px;border-radius:12px;background:#000;max-width:100%}
+details{margin-top:20px}summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+.lg{display:flex;flex-wrap:wrap;gap:6px}.lg span{display:inline-flex;gap:6px;align-items:center;background:var(--soft);border-radius:8px;padding:4px 8px;font-size:14px}.lg img{width:22px;height:22px;object-fit:contain;background:#fff;border-radius:4px;padding:2px}
 </style></head><body>
-<div class="stage"><div class="in">
-<div class="top"><h1>Xưởng dựng video dọc</h1><button id="undo" disabled>Hoàn tác</button></div>
-<div class="view"><canvas id="c" width="540" height="960" role="img" aria-label="Khung xem trước 9:16"></canvas><div class="tag" id="demo">Cảnh mẫu</div></div>
-<div class="bar"><button id="play" aria-label="Phát"></button><input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Vị trí phát"><span id="time">0:00</span></div>
-<div class="strip" id="strip"></div>
-<div id="edit" hidden>
-<div class="row"><button id="e-l" aria-label="Dời cảnh lên trước">Lên trước</button><button id="e-r">Ra sau</button><button id="e-dup">Nhân đôi</button><button id="e-del">Xoá cảnh</button></div>
-<label id="e-inw">Đoạn lấy trong clip<input type="range" id="e-in" step="0.05" min="0"></label>
-<label>Độ dài cảnh<input type="range" id="e-len" min="0.3" step="0.1"></label>
-<label>Căn khung trái, phải<input type="range" id="e-cx" min="0" max="1" step="0.01"></label>
-<label>Phóng to<input type="range" id="e-zoom" min="1" max="2" step="0.02"></label>
-</div></div></div>
-<main><div class="in cols">
-<section><h2>Clip và ảnh</h2>
-<label class="pick hot">Chọn từ iPhone<input type="file" id="files" accept="video/*,image/*" multiple></label>
-<p class="note" id="srcnote">Mọi xử lý diễn ra trên máy bạn, clip không được tải lên đâu cả.</p>
-<ul id="srcs"></ul></section>
-<section><h2>Kiểu dựng</h2>
-<div class="seg big" id="g-mode"></div>
-<div id="montage"><fieldset><legend>Độ dài</legend><div class="seg" id="g-dur"></div></fieldset>
-<fieldset><legend>Tốc độ cắt</legend><div class="seg" id="g-pace"></div></fieldset>
-<fieldset><legend>Thứ tự cảnh</legend><div class="seg" id="g-order"></div></fieldset>
-<label class="tick"><input type="checkbox" id="hook">Mở đầu bằng cảnh nổi bật nhất</label></div>
-<div id="talk"><fieldset><legend>Mức cắt khoảng lặng</legend><div class="seg" id="g-sil"></div></fieldset>
-<label class="tick"><input type="checkbox" id="punch">Đổi cỡ khung giữa các câu nói</label></div>
-</section>
-<section><h2>Âm thanh</h2>
-<fieldset style="margin:0"><legend>Nhạc nền</legend><div class="seg" id="g-music"></div></fieldset>
-<div class="row" style="margin-top:10px"><label class="pick"><span id="musname">Dùng nhạc của bạn</span><input type="file" id="musfile" accept="audio/*,.mp3,.m4a,.wav"></label>
-<label class="pick"><span id="voiname">Thêm lồng tiếng</span><input type="file" id="voifile" accept="audio/*,video/*,.m4a,.mp3,.wav"></label><button id="voidel" hidden>Bỏ lồng tiếng</button></div>
-<div id="mstartw" hidden style="margin-top:12px"><label class="lab" for="mstart">Bắt đầu nhạc từ giây <output id="mso">0</output></label><input type="range" id="mstart" min="0" max="60" step="0.5"></div>
-<label class="lab" for="vmus" style="margin-top:14px">Âm lượng nhạc</label><input type="range" id="vmus" min="0" max="1" step="0.01">
-<label class="lab" for="vorg">Âm lượng gốc của clip</label><input type="range" id="vorg" min="0" max="1" step="0.01">
-</section>
-<section><h2>Chữ và phụ đề</h2>
-<label class="lab" for="title">Tiêu đề 3 giây đầu</label><input type="text" id="title" maxlength="80" placeholder="Câu khiến người xem dừng lại">
-<label class="lab" for="script" style="margin-top:14px">Lời thoại hoặc nội dung SRT</label><textarea id="script" placeholder="Dán lời thoại vào đây, hoặc bấm nút micro trên bàn phím iPhone để đọc"></textarea>
-<div class="row" style="margin-top:10px"><button id="tap">Khớp phụ đề bằng tay</button><button id="untap" hidden>Bỏ khớp tay</button></div>
-<p class="note" id="tapnote">Phụ đề tự chia theo độ dài câu và khoảng có tiếng nói. Nếu lệch, bấm khớp tay rồi chạm theo từng câu.</p>
-<fieldset><legend>Kiểu phụ đề</legend><div class="seg" id="g-cap"></div></fieldset>
-<label class="lab" for="capy" style="margin-top:14px">Vị trí phụ đề</label><input type="range" id="capy" min="0.2" max="0.82" step="0.01">
-<label class="lab" for="handle">Tên kênh</label><input type="text" id="handle" maxlength="40" placeholder="@tenkenh">
-</section>
-<section><h2>Hình ảnh</h2>
-<fieldset style="margin:0"><legend>Đưa về khung 9:16</legend><div class="seg" id="g-fit"></div></fieldset>
-<fieldset><legend>Màu</legend><div class="seg" id="g-look"></div></fieldset>
-<fieldset><legend>Chuyển cảnh</legend><div class="seg" id="g-trans"></div></fieldset>
-<label class="tick"><input type="checkbox" id="pbar">Thanh tiến độ ở mép dưới</label></section>
-<section><h2>Xuất video</h2>
-<div class="seg" id="g-res"></div>
-<p class="note">MP4, 30 khung hình mỗi giây. Giữ màn hình sáng và ở lại trang trong lúc xuất. Nếu máy nóng hoặc trang tự tải lại, chọn 720p.</p></section>
+<div class="stage"><div class="in"><div class="top"><h1>Đạo diễn video dọc</h1><a href="nhac/">Ghép clip theo nhạc</a></div>
+<div class="view"><canvas id="c" width="540" height="960" role="img" aria-label="Khung xem trước 9:16"></canvas><div class="tag" id="tag">Hình minh hoạ</div></div>
+<div class="bar"><button id="play" aria-label="Phát" disabled></button><input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Vị trí phát"><span id="time">0:00</span></div></div></div>
+<nav class="in" id="nav"></nav>
+<main><div class="in">
+<section id="s1"><div id="intro"><h2>Quay xong, đưa video thô vào đây</h2>
+<p>Máy nghe tiếng Việt, tìm chỗ lặng, tiếng ừm à và câu nói hỏng, rồi đưa bạn duyệt trước khi cắt.</p>
+<label class="pick hot">Chọn video thô<input type="file" id="files" accept="video/*" multiple></label>
+<p class="note">Lần đầu cần tải bộ nghe tiếng Việt 77 MB, nên dùng Wi-Fi. Video không rời khỏi iPhone.</p></div>
+<div id="work" hidden><h2 id="wt"></h2><progress id="wp" max="1" value="0"></progress></div>
+<div id="review" hidden><h2>Duyệt bản cắt</h2><p id="cutsum"></p>
+<p class="note" style="margin:0 0 12px">Chạm một từ để bỏ hoặc giữ. Từ gạch ngang sẽ bị cắt.</p>
+<div class="row" style="margin-bottom:12px"><button id="fix">Sửa chữ nghe sai</button><button id="recut">Tìm lại từ đầu</button></div>
+<div id="sens"></div>
+<fieldset><legend>Khoảng lặng dài hơn mức này sẽ bị cắt</legend><div class="seg" id="g-gap"></div></fieldset></div>
+<details id="glo"><summary>Từ điển tên riêng</summary><textarea id="gloss" spellcheck="false" aria-label="Từ điển tên riêng" placeholder="Tên đúng = cách máy nghe sai, cách khác"></textarea><p class="note">Mỗi dòng một tên. Khoảng 40 công cụ phổ biến đã có sẵn. Thay đổi áp dụng khi bấm Tìm lại từ đầu.</p></details></section>
+<section id="s2" hidden><h2>Kịch bản hình</h2><p id="plansum"></p>
+<div class="row"><button id="auto">Tự đạo diễn lại</button><button id="addev">Thêm sự kiện</button></div>
+<div id="evs" style="margin-top:12px"></div>
+<h3>Nhờ Claude đạo diễn</h3><p>Muốn ý hay hơn, sao chép lời nhắc, dán vào app Claude hoặc ChatGPT bản miễn phí, rồi dán câu trả lời vào đây.</p>
+<div class="row"><button id="copyp">Sao chép lời nhắc</button></div>
+<textarea id="aiplan" spellcheck="false" style="margin-top:8px" placeholder='[[0,"head","3 bước dựng video"],[2.4,"zoom",1.2]]' aria-label="Kịch bản JSON"></textarea><button id="useai" style="margin-top:8px">Dùng kịch bản này</button>
+<h3>Logo của bạn</h3><div class="row"><label class="pick">Thêm logo<input type="file" id="logof" accept="image/*" multiple></label></div><p class="note">Tên file là tên công cụ. Khi bạn nhắc tới tên đó, logo sẽ hiện.</p><div class="lg" id="mylogos" style="margin-top:8px"></div></section>
+<section id="s3" hidden><h2>Giao diện</h2>
+<fieldset style="margin:0"><legend>Nền phía sau bạn</legend><div class="seg" id="g-bg"></div></fieldset>
+<div style="margin-top:8px"><label class="pick">Dùng ảnh nền riêng<input type="file" id="bgf" accept="image/*"></label></div>
+<fieldset><legend>Màu chủ đạo của chữ</legend><div class="seg" id="g-tone"></div></fieldset>
+<fieldset><legend>Phụ đề</legend><div class="seg" id="g-cap"></div></fieldset>
+<label class="lab" for="capy" style="margin-top:14px">Vị trí phụ đề</label><input type="range" id="capy" min="0.45" max="0.82" step="0.01">
+<fieldset><legend>Nhạc nền</legend><div class="seg" id="g-music"></div></fieldset>
+<div style="margin-top:8px"><label class="pick"><span id="musname">Dùng nhạc của bạn</span><input type="file" id="musf" accept="audio/*,.mp3,.m4a,.wav"></label></div>
+<label class="lab" for="vmus" style="margin-top:14px">Âm lượng nhạc</label><input type="range" id="vmus" min="0" max="0.6" step="0.01">
+<label class="tick"><input type="checkbox" id="sfx">Âm hiệu khi hiện chữ, logo và zoom</label></section>
+<section id="s4" hidden><div id="ready"><h2>Xuất video</h2><div class="seg" id="g-res"></div><p class="note">MP4 H.264, 30 khung hình mỗi giây, âm lượng −14 LUFS. Giữ màn hình sáng và ở lại trang này.</p></div>
+<div id="exp" hidden><h2 id="et">Đang xuất</h2><progress id="ep" max="1" value="0"></progress><button id="cancel">Huỷ</button></div>
+<div id="done" hidden><h2>Video đã xong</h2><video id="out" controls playsinline></video><p id="dn"></p><button class="hot" id="save" style="width:100%">Lưu video</button></div>
+<div id="qa" hidden><h3>Máy đã tự kiểm tra</h3><ul class="chk" id="chk"></ul><p class="note" id="shl" style="margin-bottom:8px">Khung hình ngay sau từng điểm cắt</p><div id="sheet"></div></div>
+<details><summary>File trung gian JSON</summary><div class="row"><button data-json="transcript">Chép transcript</button><button data-json="cut_list">Chép cut_list</button><button data-json="edit_plan">Chép edit_plan</button></div></details></section>
 </div></main>
-<div class="foot"><div class="in"><button id="again">Dựng kiểu khác</button><button class="hot" id="export">Xuất video</button></div></div>
+<div class="foot" id="foot" hidden><div class="in"><button class="hot" id="next"></button></div></div>
 <div id="msg" role="status" hidden></div>
-<dialog id="dlg"><h2 id="dt">Đang xuất video</h2>
-<div id="working"><progress id="prog" max="1" value="0"></progress><p id="dp">Đang chuẩn bị</p><div class="row"><button id="cancel">Huỷ</button></div></div>
-<div id="done" hidden><video id="out" controls playsinline></video><p id="dn"></p><div class="row"><button id="close">Đóng</button><button class="hot" id="save">Lưu video</button></div></div></dialog>
-<script src="lib/mediabunny.js"></script>
-<script src="app.js"></script>
+<script src="lib/mediabunny.js"></script><script src="audio.js"></script><script src="edit.js"></script><script src="app.js"></script>
 </body></html>
