@@ -60,7 +60,8 @@ details{margin-top:20px}summary{min-height:44px;display:flex;align-items:center;
 <section id="s1"><div id="intro"><h2>Quay xong, đưa video thô vào đây</h2>
 <p>Máy nghe tiếng Việt, tìm chỗ lặng, tiếng ừm à và câu nói hỏng, rồi đưa bạn duyệt trước khi cắt.</p>
 <label class="pick hot">Chọn video thô<input type="file" id="files" accept="video/*" multiple></label>
-<p class="note">Lần đầu cần tải bộ nghe tiếng Việt 77 MB, nên dùng Wi-Fi. Video không rời khỏi iPhone.</p></div>
+<div id="err" hidden style="margin-top:12px"><p class="note" id="errt" style="margin-bottom:8px;user-select:text;-webkit-user-select:text"></p><button id="errc">Sao chép lỗi để gửi</button></div>
+<p class="note">Video tối đa khoảng 5 phút. Lấy từ Ảnh mà lâu: trong bảng chọn, bấm Tuỳ chọn rồi chọn Hiện tại để iPhone khỏi chuyển đổi file.</p><p class="note">Lần đầu cần tải bộ nghe tiếng Việt 77 MB, nên dùng Wi-Fi. Video không rời khỏi iPhone.</p></div>
 <div id="work" hidden><h2 id="wt"></h2><progress id="wp" max="1" value="0"></progress></div>
 <div id="review" hidden><h2>Duyệt bản cắt</h2><p id="cutsum"></p>
 <p class="note" style="margin:0 0 12px">Chạm một từ để bỏ hoặc giữ. Từ gạch ngang sẽ bị cắt.</p>
@@ -93,5 +94,5 @@ details{margin-top:20px}summary{min-height:44px;display:flex;align-items:center;
 </div></main>
 <div class="foot" id="foot" hidden><div class="in"><button class="hot" id="next"></button></div></div>
 <div id="msg" role="status" hidden></div>
-<script src="lib/mediabunny.js"></script><script src="audio.js?v=2"></script><script src="edit.js?v=2"></script><script src="app.js?v=2"></script>
+<script src="lib/mediabunny.js"></script><script src="audio.js?v=4"></script><script src="edit.js?v=4"></script><script src="app.js?v=4"></script>
 </body></html>

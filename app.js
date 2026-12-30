@@ -20,7 +20,7 @@ const work = (t, p) => { $('work').hidden = false; $('wt').textContent = t; if (
 /* ---------- Bộ nghe tiếng Việt chạy trong worker ---------- */
 let asr = null, aid = 0; const wait = new Map();
 function ask(m, onp, tr) {
-  if (!asr) { asr = new Worker('asr-worker.js'); asr.onmessage = ({ data: d }) => { const w = wait.get(d.id); if (!w) return; if (d.type === 'load') return w.onp?.(d.p); wait.delete(d.id); d.type === 'error' ? w.no(new Error(d.msg)) : w.ok(d); }; asr.onerror = e => { for (const w of wait.values()) w.no(new Error(e.message || 'worker')); wait.clear(); }; }
+  if (!asr) { asr = new Worker('asr-worker.js?v=4'); asr.onmessage = ({ data: d }) => { const w = wait.get(d.id); if (!w) return; if (d.type === 'load') return w.onp?.(d.p); wait.delete(d.id); d.type === 'error' ? w.no(new Error(d.msg)) : w.ok(d); }; asr.onerror = e => { for (const w of wait.values()) w.no(new Error(e.message || 'worker')); wait.clear(); }; }
   return new Promise((ok, no) => { const id = ++aid; wait.set(id, { ok, no, onp }); asr.postMessage({ ...m, id }, tr || []); });
 }
 const loadAsr = () => ask({ type: 'load', base: window.ASR_BASE }, p => work(p < 1 ? `Đang tải bộ nghe tiếng Việt, ${Math.round(p * 100)}%` : 'Đang khởi động bộ nghe', p < 1 ? p : null));
@@ -29,7 +29,7 @@ const dropAsr = () => { asr?.terminate(); asr = null; wait.clear(); };
 /* ---------- MediaPipe: tách người và dò mặt ---------- */
 let vis = null, segm = null, face = null, mts = 0;
 async function vision() { if (!vis) { const m = await import('./lib/vision_bundle.mjs'); vis = { m, f: { wasmLoaderPath: new URL('lib/vision_wasm_internal.js', location.href).href, wasmBinaryPath: new URL('lib/vision_wasm_internal.wasm', location.href).href } }; } return vis; }
-async function task(C, path, o) { const { m, f } = await vision(); for (const delegate of ['GPU', 'CPU']) try { return await m[C].createFromOptions(f, { baseOptions: { modelAssetPath: path, delegate }, ...o }); } catch (e) { if (delegate === 'CPU') throw e; } }
+async function task(C, path, o) { const { m, f } = await vision(); for (const delegate of ['GPU', 'CPU']) try { const x = await m[C].createFromOptions(f, { baseOptions: { modelAssetPath: path, delegate }, ...o }), c = mk(128, 128); c.getContext('2d').fillRect(0, 0, 128, 128); C === 'FaceDetector' ? x.detect(c) : x.segmentForVideo(c, mts = Math.max(mts + 1, Math.round(performance.now())), () => {}); return x; } catch (e) { console.warn(delegate, e); if (delegate === 'CPU') throw e; } }
 const getSeg = async () => segm ||= await task('ImageSegmenter', 'lib/selfie.tflite', { runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
 const getFace = async () => face ||= await task('FaceDetector', 'lib/face.tflite', { runningMode: 'IMAGE', minDetectionConfidence: .5 });
 
@@ -42,7 +42,8 @@ function box(src, w, h, r, out) {
   for (let y = 0; y < h; y++) { const n = Math.min(h - 1, y + r) - Math.max(0, y - r) + 1; for (let x = 0; x < w; x++) { if (y + r < h) col[x] += tmp[(y + r) * w + x]; if (y - r - 1 >= 0) col[x] -= tmp[(y - r - 1) * w + x]; out[y * w + x] = col[x] / n; } }
   return out;
 }
-function matte(img, sgi, t) {
+function matte(img, sgi, t) { try { return matte0(img, sgi, t); } catch (e) { console.warn(e); noSeg = true; return null; } }
+function matte0(img, sgi, t) {
   const k = 512 / Math.max(img.width, img.height), w = Math.round(img.width * k), h = Math.round(img.height * k), n = w * h;
   if (!M.in || M.in.width !== w || M.in.height !== h) { M.in = mk(w, h); M.out = mk(w, h); M.prev = null; M.x = M.in.getContext('2d', { willReadFrequently: true }); M.ox = M.out.getContext('2d'); M.b = Array.from({ length: 8 }, () => new Float32Array(n)); M.id = M.ox.createImageData(w, h); }
   M.x.drawImage(img, 0, 0, w, h); mts = Math.max(mts + 1, Math.round(performance.now())); let m = null;
@@ -63,14 +64,17 @@ function matte(img, sgi, t) {
 /* ---------- Bước 1: nghe và tìm chỗ cắt ---------- */
 async function openVideo(f, id, on) {
   const input = new MB.Input({ source: new MB.BlobSource(f), formats: MB.ALL_FORMATS }), track = await input.getPrimaryVideoTrack();
-  if (!track || !await track.canDecode()) throw new Error('codec');
+  if (!track) throw new Error('novideo'); if (!await track.canDecode()) throw new Error('codec');
   const s = { id, name: f.name, track, dur: await track.computeDuration(), faces: [] };
-  s.audio = await readAudio(input, f); if (!s.audio) throw new Error('noaudio'); s.dur = Math.min(s.dur, s.audio.duration + .3);
-  const fd = await getFace().catch(e => (console.warn(e), null)), ts = [], st = Math.max(.5, s.dur / 240); for (let t = .05; t < s.dur; t += st) ts.push(t);
+  stage = 'đọc tiếng'; s.audio = await readAudio(input, f, p => on('Đang đọc tiếng', p)); if (!s.audio) throw new Error('noaudio'); s.dur = Math.min(s.dur, s.audio.duration + .3);
+  // Chỉ giải mã khung hình chính (mỗi giây một khung) nên video dài vẫn nhanh
+  stage = 'dò khuôn mặt'; let fd = await getFace().catch(e => (console.warn(e), null)); let ts = []; const st = Math.max(.5, s.dur / 240), ps = new MB.EncodedPacketSink(track);
+  for (let t = .05; t < s.dur; t += st) { const k = await ps.getKeyPacket(t, { metadataOnly: true }).catch(() => null), v = k ? k.timestamp : t; if (v > (ts[ts.length - 1] ?? -1) + .01) ts.push(v); }
+  if (ts.length < s.dur / 6) { ts = []; for (let t = .05; t < s.dur; t += st) ts.push(t); }
   let i = 0; for await (const w of new MB.CanvasSink(track, { width: 360, poolSize: 2 }).canvasesAtTimestamps(ts)) {
     const t = ts[i++]; if (!w) continue; const c = w.canvas; s.ar = c.width / c.height;
-    if (fd) { const d = fd.detect(c).detections.map(x => x.boundingBox).sort((a, b) => b.width - a.width)[0]; if (d) s.faces.push({ t, x: (d.originX + d.width / 2) / c.width, y: (d.originY + d.height / 2) / c.height, h: d.height / c.height }); }
-    if (i % 6 === 0) { on(i / ts.length); await new Promise(r => setTimeout(r)); }
+    if (fd) try { const d = fd.detect(c).detections.map(x => x.boundingBox).sort((a, b) => b.width - a.width)[0]; if (d) s.faces.push({ t, x: (d.originX + d.width / 2) / c.width, y: (d.originY + d.height / 2) / c.height, h: d.height / c.height }); } catch (e) { console.warn(e); fd = null; }
+    if (i % 4 === 0) { on('Đang dò khuôn mặt', i / ts.length); await new Promise(r => setTimeout(r)); }
   }
   if (!s.ar) throw new Error('codec');
   // Làm mượt đường đi của mặt để khung không giật
@@ -79,31 +83,34 @@ async function openVideo(f, id, on) {
 }
 function faceAt(s, t) { const f = s.faces; if (!f.length) return { x: .5, y: .36, h: .2, none: 1 }; let i = f.findIndex(p => p.t >= t); if (i < 0) return f[f.length - 1]; if (!i) return f[0]; const a = f[i - 1], b = f[i], k = (t - a.t) / (b.t - a.t), L = q => a[q] + (b[q] - a[q]) * k; return { x: L('x'), y: L('y'), h: L('h') }; }
 async function listen(pcm, lv, src, on) { const out = [], P = pieces(pcm, lv); for (let i = 0; i < P.length; i++) { const [a, b] = P[i], c = pcm.slice(a * 16000 | 0, b * 16000 | 0), r = await ask({ type: 'words', pcm: c, t0: a }, null, [c.buffer]); for (const w of r.words) out.push({ ...w, src }); on?.((i + 1) / P.length); } return out; }
-let raw = [];
+let raw = [], stage = '';
 async function start(list) {
   if (busy) return; if (!MB || !('VideoDecoder' in window)) return say('Cần iOS 16.4 trở lên để xử lý video trong Safari.', 0);
-  busy = true; stop(); $('intro').hidden = true; $('review').hidden = true; approved = false; extra = {}; srcs = []; raw = []; evs = []; segs = []; nav(1); let lock = null;
+  busy = true; stop(); $('intro').hidden = true; $('err').hidden = true; $('review').hidden = true; approved = false; extra = {}; srcs = []; raw = []; evs = []; segs = []; nav(1); let lock = null;
   try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
     fkey = 'dd:' + list.map(f => f.name + f.size).join('|');
-    for (let i = 0; i < list.length; i++) { const h = list.length > 1 ? ` ${i + 1}/${list.length}` : ''; work('Đang đọc tiếng và dò khuôn mặt' + h); srcs.push(await openVideo(list[i], i + 1, p => work('Đang đọc tiếng và dò khuôn mặt' + h, p))); }
+    for (let i = 0; i < list.length; i++) { const h = list.length > 1 ? ` ${i + 1}/${list.length}` : ''; stage = 'mở video'; work('Đang mở video' + h); srcs.push(await openVideo(list[i], i + 1, (t, p) => work(t + h + ', ' + Math.round(p * 100) + '%', p))); }
+    face?.close?.(); face = null; stage = 'đổi tần số tiếng';
     let saved = null; try { saved = JSON.parse(localStorage.getItem(fkey)); } catch {}
     for (const s of srcs) { s.pcm = await to16k(s.audio); s.lv = levels(s.pcm); }
     if (saved?.raw?.length) raw = saved.raw;
     else {
-      await loadAsr();
-      for (const s of srcs) { if (s.lv.silent) continue; const w = await listen(s.pcm, s.lv, s.id, p => work('Đang nghe từng từ', p)); raw.push(...refine(w, s.lv)); }
+      stage = 'tải bộ nghe tiếng Việt'; await loadAsr(); stage = 'nghe từng từ';
+      for (const s of srcs) { if (s.lv.silent) continue; const w = await listen(s.pcm, s.lv, s.id, p => work(`Đang nghe từng từ, ${Math.round(p * 100)}%`, p)); raw.push(...refine(w, s.lv)); }
     }
     if (!raw.length) throw new Error('nospeech');
     if (saved?.words?.length) words = saved.words; else analyze();
     keep(); $('work').hidden = true; $('review').hidden = false; $('tag').hidden = true; build(); drawSens();
   } catch (e) {
     console.error(e); $('work').hidden = true; $('intro').hidden = false; dropAsr();
-    say(e.message === 'codec' ? 'Không đọc được hình của video này. Thử quay lại ở Cài đặt > Camera > Định dạng > Tương thích nhất.' : e.message === 'noaudio' || e.message === 'nospeech' ? 'Không nghe thấy lời nói trong video này.' : /model|fetch|load/i.test(e.message) ? 'Chưa tải được bộ nghe tiếng Việt. Kiểm tra mạng rồi chọn lại video.' : 'Có lỗi khi đọc video. Thử video ngắn hơn hoặc tải lại trang. (' + e.message + ')', 12000);
+    fail(e, list); say(e.message === 'codec' ? 'Không đọc được hình của video này. Thử quay lại ở Cài đặt > Camera > Định dạng > Tương thích nhất.' : e.message === 'noaudio' || e.message === 'nospeech' ? 'Không nghe thấy lời nói trong video này.' : stage.startsWith('tải bộ nghe') ? 'Chưa mở được bộ nghe tiếng Việt. Kiểm tra mạng rồi chọn lại video.' : 'Có lỗi khi đọc video. Xem chi tiết ngay dưới nút Chọn video thô.', 8000);
   }
   busy = false; lock?.release?.().catch(() => {}); foot();
 }
 const keep = () => { try { for (const k of Object.keys(localStorage)) if (k.startsWith('dd:') && k !== fkey) localStorage.removeItem(k); localStorage.setItem(fkey, JSON.stringify({ raw, words, evs: approved ? evs : null })); } catch {} };
+// Ghi lại đúng bước hỏng để gửi đi sửa
+function fail(e, list) { const d = (list || []).map(f => `${(f.type || f.name.split('.').pop())} ${(f.size / 1e6).toFixed(0)} MB`).join(', '), ios = navigator.userAgent.match(/(?:OS|Version)[ /]([\d_.]+)/)?.[1] || ''; $('err').hidden = false; $('errt').textContent = `Hỏng ở bước: ${stage}. ${e?.name || ''} ${e?.message || e}. File: ${d}. ${srcs[0] ? vn(srcs[0].dur) + ' giây. ' : ''}iOS ${ios.replace(/_/g, '.')}. AudioDecoder: ${'AudioDecoder' in window ? 'có' : 'không'}. Bản 4.`; }
 function analyze() { words = applyGloss(raw.map(w => ({ ...w })), parseGloss(S.gloss, logos)); markCuts(words); }
 function build() {
   segs = cutList(words, srcs, +S.gap, extra); ow = outWords(words, segs); caps = captions(ow); mix = null; mixV++;
@@ -181,14 +188,14 @@ function drawEvs() {
 function redo(t, light) { stop(); if (t != null) P.pos = Math.min(t + .5, T() - .05); mix = null; mixV++; placeCaps(); keep(); if (light) plansum(); else drawEvs(); still(); }
 
 /* ---------- Vẽ khung hình ---------- */
-function geo(iw, ih, W, H, fc, z) { const g = geo0(iw, ih, W, H, fc, z); if (S.bg !== 'orig' && S.bg !== 'blur' && !fc.none) g.y += Math.max(0, H * .27 - (g.y + (fc.y - fc.h * .75) * g.h)); return g; } // thay nền thì hạ người xuống để chừa chỗ cho chữ
+function geo(iw, ih, W, H, fc, z) { const g = geo0(iw, ih, W, H, fc, z); if (!noSeg && S.bg !== 'orig' && S.bg !== 'blur' && !fc.none) g.y += Math.max(0, H * .27 - (g.y + (fc.y - fc.h * .75) * g.h)); return g; } // thay nền thì hạ người xuống để chừa chỗ cho chữ
 function geo0(iw, ih, W, H, fc, z) {
   const f0 = Math.max(W / iw, H / ih), f = f0 * z, w = iw * f, h = ih * f, y0 = clamp(H * .4 - fc.y * ih * f0, H - ih * f0, 0) + fc.y * ih * f0;
   return { x: clamp(W / 2 - fc.x * w, W - w, 0), y: clamp(y0 - fc.y * h, H - h, 0), w, h, f };
 }
 function zoomAt(t) { let z = 1; const Z = evs.filter(e => e.type === 'zoom'); for (let i = 0; i < Z.length && Z[i].t <= t; i++) { const e = Z[i], n = Z[i + 1], end = Math.min(t, n ? n.t : 1e9), d = e.params.mode === 'slow' ? Math.min(3, (n ? n.t : T()) - e.t) : .14, k = clamp((end - e.t) / Math.max(.05, d), 0, 1); z += (e.params.to - z) * (e.params.mode === 'slow' ? k : 1 - (1 - k) ** 3); } return z; }
 const at = (type, t) => evs.find(e => e.type === type && t >= e.t && t < e.t + e.params.dur);
-const needMask = t => S.bg !== 'orig' || !!at('behind', t);
+let noSeg = false; const needMask = t => !noSeg && (S.bg !== 'orig' || !!at('behind', t));
 const spring = u => u >= 1 ? 1 : 1 - Math.exp(-7 * u) * Math.cos(9 * u);
 const tiny = mk(27, 48), tx = tiny.getContext('2d'); let cut = null;
 function rr(x, a, b, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(a, b, w, h, r) : x.rect(a, b, w, h); x.fill(); }
@@ -232,7 +239,7 @@ function placeCaps() { capShift = 0; const W = 540, H = 960, pts = []; for (let 
 
 /* ---------- Âm thanh cuối ---------- */
 async function getMix() {
-  if (mix) return mix; const v = mixV, D = Math.max(.1, T()), c = new OfflineAudioContext(2, Math.ceil(D * SR), SR), hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 75; hp.connect(c.destination);
+  if (mix) return mix; const v = mixV, D = Math.max(.1, T()), c = new OfflineAudioContext(1, Math.ceil(D * SR), SR), hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 75; hp.connect(c.destination);
   for (const s of segs) { const n = c.createBufferSource(), g = c.createGain(), L = s.out - s.in, f = Math.min(.03, L / 3); n.buffer = srcOf(s).audio; g.gain.setValueAtTime(0, s.start); g.gain.linearRampToValueAtTime(1, s.start + f); g.gain.setValueAtTime(1, s.start + L - f); g.gain.linearRampToValueAtTime(0, s.start + L); n.connect(g); g.connect(hp); n.start(s.start, s.in, L); }
   let voice = await c.startRendering(); normalize(voice, -16);
   const d = new OfflineAudioContext(2, voice.length, SR), n = d.createBufferSource(); n.buffer = voice; n.connect(d.destination); n.start();
@@ -249,7 +256,7 @@ const now = () => P.on ? clamp(P.pos + ac.currentTime - t0, 0, T()) : P.pos, raf
 function sink(src, H, pool) { const W = H * 9 / 16, h = Math.max(H, W / src.ar) * 1.2, nat = src.track.displayHeight || 1e9; return new MB.CanvasSink(src.track, { height: Math.round(Math.min(h, nat) / 2) * 2, poolSize: pool }); }
 function feed(s, from) { const f = { img: null, dead: false }; (async () => { try { for await (const w of sink(srcOf(s), cv.height, 3).canvases(Math.max(0, from), s.out)) { while (!f.dead && f.img && w.timestamp > now() - s.start + s.in) await raf(); if (f.dead) break; f.img = w.canvas; } } catch (e) { console.warn(e); } })(); return f; }
 let seen = null, lastMask = null;
-function draw(img, i, t, fresh) { let m = null; if (needMask(t)) { if (segm) { if (fresh || !lastMask) lastMask = matte(img, i, t); m = lastMask; } else getSeg().then(() => still()).catch(e => { console.warn(e); say('Máy này chưa tách được người khỏi nền.'); }); } paint(cx, cv.width, cv.height, img, segs[i], t, m); }
+function draw(img, i, t, fresh) { let m = null; if (needMask(t)) { if (segm) { if (fresh || !lastMask) lastMask = matte(img, i, t); m = lastMask; } else getSeg().then(() => still()).catch(e => { console.warn(e); noSeg = true; say('Máy này chưa tách được người khỏi nền nên giữ cảnh thật.', 8000); still(); }); } paint(cx, cv.width, cv.height, img, segs[i], t, m); }
 function tick() {
   if (!P.on) return; const t = now(), D = T(); if (t >= D - .03) { stop(); P.pos = 0; still(); return; } const i = segAt(t);
   for (const k of [i, i + 1]) if (segs[k] && !feeds.has(k) && (k === i || segs[k].start - t < .7)) feeds.set(k, feed(segs[k], segs[k].in + (k === i ? t - segs[k].start : 0)));
@@ -266,16 +273,27 @@ function hear(id, a, b) { stop(); wake(); ear = ac.createBufferSource(); ear.buf
 let sb = false, sa = false; async function still() { if (P.on || exporting) return; if (sb) { sa = true; return; } sb = true; do { sa = false; if (!segs.length) { if (!busy && !srcs.length) sample(); break; } const t = P.pos, i = segAt(t), s = segs[i]; clock(t); try { const w = await sink(srcOf(s), cv.height, 1).getCanvas(clamp(s.in + t - s.start, 0, srcOf(s).dur - .02)); if (w && !P.on && !exporting && segs[i] === s) { M.prev = null; draw(w.canvas, i, t, true); } } catch (e) { console.warn(e); } } while (sa); sb = false; }
 
 /* ---------- Bước 4: xuất và tự kiểm tra ---------- */
+// File MP4 được giữ thành nhiều mảnh Blob 4 MB (Safari để ngoài bộ nhớ của trang) thay vì một khối lớn
+function pieceFile() {
+  let b = new Blob([]), head = null, tail = [], tn = 0, len = 0; const pack = () => { if (tail.length) { b = new Blob([b, ...tail]); tail = []; tn = 0; } };
+  const write = ({ data, position: p }) => {
+    if (!head) { if (p) throw new Error('mp4 head'); head = data.slice(); len = head.length; return; }
+    if (p + data.length <= head.length) return head.set(data, p);
+    if (p < len) { if (p < head.length) { const k = head.length - p; head.set(data.subarray(0, k), p); data = data.subarray(k); p = head.length; } pack(); const o = p - head.length; b = new Blob([b.slice(0, o), data.slice(), b.slice(o + data.length)]); len = Math.max(len, p + data.length); return; }
+    if (p > len) throw new Error('mp4 gap'); tail.push(new Blob([data.slice()])); tn += data.length; len += data.length; if (tn > 64e6) pack();
+  };
+  return { stream: new WritableStream({ write }), blob: () => { pack(); return new Blob([head, b], { type: 'video/mp4' }); } };
+}
 let result = null, abort = false; const loadScript = u => new Promise((ok, no) => { const e = document.createElement('script'); e.src = u; e.onload = ok; e.onerror = no; document.head.append(e); });
 async function exportVideo() {
   if (exporting || busy || !segs.length) return; stop(); exporting = true; abort = false; let out = null, lock = null; $('ready').hidden = $('done').hidden = $('qa').hidden = true; $('exp').hidden = false; $('ep').value = 0; $('et').textContent = 'Đang trộn và chuẩn hoá âm thanh'; foot(); try { lock = await navigator.wakeLock?.request('screen'); } catch {}
   try {
-    const W = +S.res, H = W * 16 / 9, D = T(), bitrate = W === 1080 ? 1e7 : 5.5e6, chk = [...qa], pc = placeCaps(), a = await getMix();
+    const W = +S.res, H = W * 16 / 9, D = T(), bitrate = (W === 1080 ? 1e7 : 5.5e6) * (D > 120 ? .75 : 1), chk = [...qa], pc = placeCaps(), a = await getMix();
     chk.push([Math.abs(a.lufs + 14) < 1, `Âm lượng ${vn(a.lufs)} LUFS`]); chk.push([!pc.hits, capShift ? 'Phụ đề đã hạ xuống để không che mặt' : pc.n ? pc.hits ? `Phụ đề có thể chạm mặt ở ${pc.hits} trên ${pc.n} điểm kiểm tra` : 'Phụ đề không che mặt' : 'Không tìm thấy khuôn mặt, phụ đề đặt theo vị trí bạn chọn']); const gap = plansum(); chk.push([gap <= 3.2, `Khoảng tĩnh dài nhất ${vn(gap)} giây`]);
-    if (S.bg !== 'orig' || evs.some(e => e.type === 'behind')) await getSeg(); await Promise.all(evs.filter(e => e.type === 'logo').map(e => logoImg(logos.find(l => l.name === e.params.name)))); await document.fonts.load(`900 80px ${FONT}`, 'Aắộữ' + words.map(w => w.w).join('').slice(0, 2000));
+    if (S.bg !== 'orig' || evs.some(e => e.type === 'behind')) { if (!noSeg) await getSeg().catch(e => { console.warn(e); noSeg = true; }); if (noSeg) chk.push([false, 'Không tách được người khỏi nền trên máy này, đã giữ cảnh thật']); } await Promise.all(evs.filter(e => e.type === 'logo').map(e => logoImg(logos.find(l => l.name === e.params.name)))); await document.fonts.load(`900 80px ${FONT}`, 'Aắộữ' + words.map(w => w.w).join('').slice(0, 2000));
     const vc = await MB.getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9'], { width: W, height: H, bitrate }); if (!vc) throw new Error('encoder');
     if (!await MB.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SR, bitrate: 160e3 })) { await loadScript('lib/aac-encoder.js'); window.MediabunnyAacEncoder.registerAacEncoder(); }
-    const can = mk(W, H), x = can.getContext('2d', { alpha: false }); out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() }); const vs = new MB.CanvasSource(can, { codec: vc, bitrate, keyFrameInterval: 2 }), as = new MB.AudioBufferSource({ codec: 'aac', bitrate: 160e3 }); out.addVideoTrack(vs, { frameRate: FPS }); out.addAudioTrack(as); await out.start();
+    const can = mk(W, H), x = can.getContext('2d', { alpha: false }); const disk = pieceFile(); out = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: new MB.StreamTarget(disk.stream, { chunked: true, chunkSize: 4 * 1024 * 1024 }) }); const vs = new MB.CanvasSource(can, { codec: vc, bitrate, keyFrameInterval: 2 }), as = new MB.AudioBufferSource({ codec: 'aac', bitrate: 160e3 }); out.addVideoTrack(vs, { frameRate: FPS }); out.addAudioTrack(as); await out.start();
     const N = Math.round(D * FPS); let f = 0, p = 0; const t1 = performance.now(), sheet = [], sound = async to => { while (p < a.length && p < to * SR) { const n = Math.min(SR, a.length - p), b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR }); for (let c = 0; c < 2; c++) b.copyToChannel(a.getChannelData(c).subarray(p, p + n), c); p += n; await as.add(b); } };
     M.prev = null; let miss = 0;
     for (let i = 0; i < segs.length; i++) {
@@ -288,9 +306,9 @@ async function exportVideo() {
         if (f % 10 === 0) { const r = f / N, el = (performance.now() - t1) / 1000; $('ep').value = r; $('et').textContent = `Đang dựng ${Math.round(r * 100)}%` + (el > 3 && r ? `, còn khoảng ${Math.max(1, Math.round(el / r - el))} giây` : ''); await new Promise(r => setTimeout(r)); }
       } } finally { await fr.return?.(); }
     }
-    await sound(D + 1); vs.close(); as.close(); await out.finalize(); result = new Blob([out.target.buffer], { type: 'video/mp4' }); chk.push([!miss, miss ? `${miss} khung hình không đọc được` : 'Không có khung hình trống']);
+    await sound(D + 1); vs.close(); as.close(); await out.finalize(); result = disk.blob(); chk.push([!miss, miss ? `${miss} khung hình không đọc được` : 'Không có khung hình trống']);
     const v = $('out'); if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(result); $('dn').textContent = `${W} × ${H}, ${vn(D)} giây, ${vn(result.size / 1e6)} MB`; $('chk').textContent = ''; for (const [ok, t] of chk) { const l = document.createElement('li'); l.textContent = t; if (!ok) l.className = 'bad'; $('chk').append(l); } $('sheet').textContent = ''; $('sheet').append(...sheet); $('done').hidden = $('qa').hidden = false;
-  } catch (e) { try { if (out && out.state !== 'finalized') await out.cancel(); } catch {} if (e.message !== 'abort') { console.error(e); say(e.message === 'encoder' ? 'Máy này chưa xuất được video. Cần iOS 16.4 trở lên.' : 'Xuất không thành công. Hãy thử 720p. (' + e.message + ')', 10000); } }
+  } catch (e) { try { if (out && out.state !== 'finalized') await out.cancel(); } catch {} if (e.message !== 'abort') { console.error(e); say(e.message === 'encoder' ? 'Máy này chưa xuất được video. Cần iOS 16.4 trở lên.' : 'Xuất không thành công. Hãy thử 720p, và gửi mình dòng này: ' + (e.name || '') + ' ' + e.message, 0); } }
   $('exp').hidden = true; $('ready').hidden = false; exporting = false; lock?.release?.().catch(() => {}); foot(); still();
 }
 async function save() { if (!result) return; const d = new Date(), p = n => String(n).padStart(2, '0'), name = `short-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.mp4`, file = new File([result], name, { type: 'video/mp4' }); try { if (navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] }); const a = document.createElement('a'); a.href = $('out').src; a.download = name; a.click(); } catch (e) { if (e.name !== 'AbortError') say('Chưa lưu được. Bấm Lưu video lần nữa.'); } }
@@ -316,7 +334,7 @@ $('logof').onchange = async e => { for (const f of e.target.files) try { const n
 $('bgf').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { bgImg = await bitmap(f); S.bg = 'img'; sync(); still(); } catch { say('Không đọc được ảnh này.'); } };
 $('musf').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { musFile = await audioFile(f); S.music = 'file'; $('musname').textContent = f.name; stop(); mix = null; mixV++; sync(); } catch { say('Không đọc được file nhạc này.'); } };
 $('play').innerHTML = ICON[0]; $('play').onclick = () => P.on ? stop() : play().catch(e => { console.warn(e); say('Chưa phát được. Bấm lại lần nữa.'); }); $('seek').oninput = e => { stop(); P.pos = Math.min(+e.target.value, Math.max(0, T() - .04)); still(); };
-$('cancel').onclick = () => abort = true; $('save').onclick = save; for (const b of document.querySelectorAll('[data-json]')) b.onclick = () => copy(JSON.stringify(JSONS[b.dataset.json](), null, 1), `Đã chép ${b.dataset.json}.json`);
+$('errc').onclick = () => copy($('errt').textContent, 'Đã sao chép. Dán vào đoạn chat.'); $('cancel').onclick = () => abort = true; $('save').onclick = save; for (const b of document.querySelectorAll('[data-json]')) b.onclick = () => copy(JSON.stringify(JSONS[b.dataset.json](), null, 1), `Đã chép ${b.dataset.json}.json`);
 document.addEventListener('visibilitychange', () => { if (document.hidden && !exporting) stop(); });
 // Hình minh hoạ lúc chưa có video, vẽ bằng chính các lớp của bộ dựng
 function sample() {

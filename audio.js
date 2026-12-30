@@ -11,25 +11,38 @@ function toMono(b) {
 }
 function monoBuf(data, rate) { const b = new AudioBuffer({ length: Math.max(1, data.length), numberOfChannels: 1, sampleRate: rate }); b.copyToChannel(data, 0); return b; }
 
-async function readAudio(input, file) {
-  const tracks = await input.getAudioTracks();
-  if (!tracks.length) return null;
-  for (const tr of tracks) {
-    if (!await tr.canDecode().catch(() => false)) continue;
-    const dur = await tr.computeDuration();
-    let out = null, rate = 0;
-    for await (const { buffer, timestamp } of new MB.AudioBufferSink(tr).buffers()) {
-      if (!out) { rate = buffer.sampleRate; out = new Float32Array(Math.ceil((dur + .1) * rate)); }
-      let m = toMono(buffer), at = Math.round(timestamp * rate);
-      if (at < 0) { m = m.subarray(-at); at = 0; }
-      if (at < out.length) out.set(m.subarray(0, out.length - at), at);
-    }
-    if (out) return monoBuf(out, rate);
+// Đọc tiếng về mono 48 kHz theo từng khúc, không bao giờ nạp cả file video vào bộ nhớ
+async function readAudio(input, file, on = () => {}) {
+  const all = await input.getAudioTracks(); if (!all.length) return null;
+  const tracks = [...all.filter(t => t.codec === 'aac'), ...all.filter(t => t.codec !== 'aac')]; let err = null;
+  for (const tr of tracks) try {
+    const dur = await tr.computeDuration(), can = !window.NO_AD && 'AudioDecoder' in window && await tr.canDecode().catch(() => false);
+    const b = can ? await decodeDirect(tr, dur, on).catch(e => (err = e, null)) : null; if (b) return b;
+    const c = await decodeRemux(tr, dur, on); if (c) return c;
+  } catch (e) { console.warn(e); err = e; }
+  if (file.size < 150e6) { const b = await decCtx().decodeAudioData(await file.arrayBuffer()); return monoBuf(toMono(b), b.sampleRate); }
+  throw err || new Error('audio');
+}
+async function decodeDirect(tr, dur, on) {
+  let out = null, rate = 0;
+  for await (const { buffer, timestamp } of new MB.AudioBufferSink(tr).buffers()) {
+    if (!out) { rate = buffer.sampleRate; out = new Float32Array(Math.ceil((dur + .1) * rate)); }
+    put(out, toMono(buffer), Math.round(timestamp * rate)); on(timestamp / dur);
   }
-  // iOS trước bản 26 chưa có AudioDecoder: dùng bộ giải mã của Web Audio
-  if (file.size > 400e6) throw new Error('audio-too-big');
-  const b = await decCtx().decodeAudioData(await file.arrayBuffer());
-  return monoBuf(toMono(b), b.sampleRate);
+  return out && monoBuf(out, rate);
+}
+function put(out, m, at) { if (at < 0) { m = m.subarray(-at); at = 0; } if (at < out.length) out.set(m.subarray(0, out.length - at), at); }
+// iOS trước bản 26 chưa có AudioDecoder: tách riêng gói tiếng, đóng thành file nhỏ 60 giây rồi nhờ Web Audio giải mã
+async function decodeRemux(tr, dur, on) {
+  const sink = new MB.EncodedPacketSink(tr), cfg = await tr.getDecoderConfig(); let out = null, box = [];
+  const flush = async first => {
+    if (!box.length) return; const o = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() }), s = new MB.EncodedAudioPacketSource(tr.codec), t0 = box[0].timestamp;
+    o.addAudioTrack(s); await o.start(); for (const [k, p] of box.entries()) await s.add(p.clone({ timestamp: Math.max(0, p.timestamp - t0) }), k ? undefined : { decoderConfig: cfg }); await o.finalize();
+    const b = await decCtx().decodeAudioData(o.target.buffer), l = box[box.length - 1], miss = clamp(l.timestamp + l.duration - t0 - b.duration, 0, .05), skip = first ? 0 : Math.round(.085 * b.sampleRate);
+    out ||= new Float32Array(Math.ceil((dur + .1) * SR)); put(out, toMono(b).subarray(skip), Math.round((t0 + miss) * SR) + skip); on(Math.min(1, (l.timestamp + l.duration) / dur));
+  };
+  let first = true; for await (const p of sink.packets()) { box.push(p); if (p.timestamp - box[0].timestamp > 60) { await flush(first); first = false; box = box.slice(-7); } }
+  await flush(first); return out && monoBuf(out, SR);
 }
 
 const PRESET = { soi: { bpm: 122, ch: [57, 53, 60, 55], hat: 2 }, chill: { bpm: 84, ch: [60, 57, 53, 55], hat: 2 }, kich: { bpm: 100, ch: [50, 50, 46, 48], hat: 4 } };
@@ -96,15 +109,15 @@ function lufs(chs) {
 }
 // Tăng về mức đích rồi chặn đỉnh ở -1,5 dBFS bằng limiter nhìn trước 5 ms
 function normalize(buf, target = -14) {
-  const chs = [0, 1].map(c => buf.getChannelData(c)), n = buf.length, ceil = 10 ** (-1.5 / 20), look = 240;
+  const chs = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c)), n = buf.length, ceil = 10 ** (-1.5 / 20), look = 240;
   for (let r = 0; r < 3; r++) {
     const l = lufs(chs); if (l < -60) break; const k = 10 ** ((target - l) / 20); if (Math.abs(target - l) < .2 && r) break;
     for (const d of chs) for (let i = 0; i < n; i++) d[i] *= k;
     const need = new Float32Array(Math.ceil(n / look) + 2).fill(1);
-    for (let i = 0; i < n; i++) { const p = Math.max(Math.abs(chs[0][i]), Math.abs(chs[1][i])); if (p > ceil) { const b = i / look | 0; need[b] = Math.min(need[b], ceil / p); } }
+    for (let i = 0; i < n; i++) { let p = 0; for (const d of chs) p = Math.max(p, Math.abs(d[i])); if (p > ceil) { const b = i / look | 0; need[b] = Math.min(need[b], ceil / p); } }
     const g = new Float32Array(need.length); for (let i = 0; i < g.length; i++) g[i] = Math.min(need[Math.max(0, i - 1)], need[i], need[i + 1] ?? 1);
     for (let i = 1; i < g.length; i++) g[i] = Math.min(g[i], g[i - 1] + .04);
-    for (let i = 0; i < n; i++) { const b = i / look | 0, f = i / look - b, v = g[b] + ((g[b + 1] ?? 1) - g[b]) * f; chs[0][i] *= v; chs[1][i] *= v; }
+    for (let i = 0; i < n; i++) { const b = i / look | 0, f = i / look - b, v = g[b] + ((g[b + 1] ?? 1) - g[b]) * f; for (const d of chs) d[i] *= v; }
   }
   return lufs(chs);
 }

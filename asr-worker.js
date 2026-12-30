@@ -19,7 +19,7 @@ async function run(m) {
     if (m.type === 'load') {
       base = m.base || '';
       if (!rec) {
-        ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL('lib/', location.href).href;
+        ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = { mjs: new URL('lib/ort-wasm-simd-threaded.mjs?v=4', location.href).href, wasm: new URL('lib/ort-wasm-simd-threaded.wasm', location.href).href };
         let n = 0; const tick = k => { n += k; postMessage({ id: m.id, type: 'load', p: n / ALL }); }, b = {};
         for (const k in FILES) b[k] = await get(...FILES[k], tick);
         rec = await Recognizer.create(ort, b, new TextDecoder().decode(b.tokens));
